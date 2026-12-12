@@ -32,7 +32,8 @@ export default function Focus(){
  const todayBlocks=blocks.filter(b=>b.date===todayStr()).sort((a,b)=>a.start.localeCompare(b.start))
  const taskLabel=(id?:string,obj?:string)=>(id&&tasks.find(t=>t.id===id)?.title)||obj||'–'
  const start=(o?:{type?:SessionType;taskId?:string;objective?:string})=>{unlockAudio();const t=o?.type??type;setMode(t)
-  startSession({type:t,taskId:t==='focus'?(o?o.taskId:taskId||undefined):undefined,objective:t==='focus'?(o?o.objective:!taskId&&objective.trim()?objective.trim():undefined):undefined})}
+  const selectedTask=t==='focus'?(o?.taskId?tasks.find(x=>x.id===o.taskId):tasks.find(x=>x.id===taskId)):undefined
+  startSession({type:t,taskId:t==='focus'?(o?o.taskId:taskId||undefined):undefined,projectId:t==='focus'?selectedTask?.projectId:undefined,objective:t==='focus'?(o?o.objective:!taskId&&objective.trim()?objective.trim():undefined):undefined})}
  const next:SessionType=summary?(summary.type==='focus'?(doneToday%settings.longEvery===0?'long_break':'short_break'):'focus'):'focus'
  const summaryTask=summary?.taskId?tasks.find(t=>t.id===summary.taskId):undefined
  const doConfirm=()=>{if(!cf)return

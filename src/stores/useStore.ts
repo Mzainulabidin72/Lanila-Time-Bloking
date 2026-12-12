@@ -15,7 +15,7 @@ interface S{blocks:Block[];tasks:Task[];focus:Focus;prefs:Prefs;projects:Project
  setPrefs:(p:Prefs)=>void;setData:(d:{blocks:Block[];tasks:Task[];sessions?:FocusSession[];projects?:Project[];routines?:Routine[]})=>void;clearAll:()=>void;addProject:(p:Project)=>void;updateProject:(p:Project)=>void;delProject:(id:string)=>void;addRoutine:(r:Routine)=>void;updateRoutine:(r:Routine)=>void;delRoutine:(id:string)=>void
  addBlock:(b:Block)=>void;updateBlock:(b:Block)=>void;delBlock:(id:string)=>void;toggleBlock:(id:string)=>void
  addTask:(t:Task)=>void;setTask:(id:string,p:Partial<Task>)=>void;delTask:(id:string)=>void
- startSession:(o:{type:SessionType;taskId?:string;objective?:string})=>void;pauseFocus:()=>void;resumeFocus:()=>void;resetFocus:()=>void
+ startSession:(o:{type:SessionType;taskId?:string;projectId?:string;objective?:string})=>void;pauseFocus:()=>void;resumeFocus:()=>void;resetFocus:()=>void
  endSession:()=>{recorded:FocusSession|null;elapsedSec:number}|null;completeActive:()=>FocusSession|null;dismissSummary:()=>void;setFocusSettings:(p:Partial<FocusSettings>)=>void}
 export const useStore=create<S>()(persist((s,g)=>({
  blocks:[],tasks:[],focus:F0,prefs:{startHour:6,endHour:22},projects:[],routines:[],
