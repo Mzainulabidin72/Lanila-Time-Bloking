@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,ReactNode,InputHTMLAttributes,ButtonHTMLAttributes} from 'react'
-import {Eye,EyeOff} from 'lucide-react'
+import {Eye,EyeOff,Inbox} from 'lucide-react'
 type BV='primary'|'secondary'|'ghost'|'danger'
 const BC:Record<BV,string>={primary:'bg-brand-violet text-white hover:opacity-90',secondary:'bg-brand text-white hover:opacity-90',ghost:'border border-strong hover:bg-elevated',danger:'bg-red-600 text-white hover:opacity-90'}
 export const Button=({variant='primary',className='',...p}:ButtonHTMLAttributes<HTMLButtonElement>&{variant?:BV})=>
@@ -15,7 +15,7 @@ export const Badge=({tone='slate',children}:{tone?:'slate'|'green'|'amber'|'red'
  const t={slate:'bg-elevated text-muted',green:'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',amber:'bg-amber-500/15 text-amber-700 dark:text-amber-300',red:'bg-red-500/15 text-red-700 dark:text-red-300',violet:'bg-brand-violet/10 text-accent'}[tone]
  return <span className={`rounded-full px-2 py-0.5 text-xs ${t}`}>{children}</span>}
 export const EmptyState=({title,text,action}:{title:string;text?:string;action?:ReactNode})=>
- <div className="rounded-2xl border border-dashed border-strong p-6 text-center"><p className="font-medium">{title}</p>{text&&<p className="mt-1 text-sm text-muted">{text}</p>}{action&&<div className="mt-3">{action}</div>}</div>
+ <div className="flex flex-col items-center rounded-2xl border border-dashed border-strong bg-elevated/20 px-4 py-5 text-center"><span className="mb-2 flex h-9 w-9 items-center justify-center rounded-xl bg-brand-violet/10 text-accent"><Inbox size={18}/></span><p className="font-medium">{title}</p>{text&&<p className="mt-1 max-w-sm text-sm text-muted">{text}</p>}{action&&<div className="mt-3">{action}</div>}</div>
 export function Modal({open,onClose,title,children}:{open:boolean;onClose:()=>void;title:string;children:ReactNode}){
  const r=useRef<HTMLDialogElement>(null)
  useEffect(()=>{const d=r.current;if(!d)return;if(open&&!d.open)d.showModal();if(!open&&d.open)d.close()},[open])

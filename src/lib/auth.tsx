@@ -5,7 +5,8 @@ import {supabase,isCloud} from './supabase'
 import {remote} from '../repositories/remote'
 import {useStore} from '../stores/useStore'
 import {saveLocalBackup,hasSeenCloud,markSeenCloud} from './localBackup'
-interface Ctx{user:User|null;loading:boolean;dataReady:boolean;syncError:string|null
+import {syncStatus,SyncStatus} from './syncStatus'
+interface Ctx{user:User|null;loading:boolean;dataReady:boolean;syncError:string|null;syncStatus:SyncStatus;syncDetail:string|null;retrySync:()=>Promise<void>
  signIn:(e:string,p:string)=>Promise<string|null>;signUp:(n:string,e:string,p:string)=>Promise<{error:string|null;verify:boolean}>
  signOut:()=>Promise<void>;resetPassword:(e:string)=>Promise<void>;updatePassword:(p:string)=>Promise<string|null>;updateName:(n:string)=>Promise<string|null>}
 const C=createContext<Ctx>(null!)
@@ -16,20 +17,31 @@ const isKeyErr=(m:string)=>/api key|apikey|jwt/i.test(m)
 const storeHydrated=()=>new Promise<void>(res=>{if(useStore.persist.hasHydrated())res();else{const un=useStore.persist.onFinishHydration(()=>{un();res()})}})
 export function AuthProvider({children}:{children:ReactNode}){
  const [user,setUser]=useState<User|null>(null);const [loading,setLoading]=useState(isCloud);const [dataReady,setReady]=useState(!isCloud);const [syncError,setErr]=useState<string|null>(null)
+ const [status,setStatus]=useState<SyncStatus>(isCloud?'syncing':'local');const [syncDetail,setDetail]=useState<string|null>(null)
  const had=useRef(false)
+ useEffect(()=>{const unsub=syncStatus.subscribe((next,detail)=>{setStatus(next);setDetail(detail);if(next==='failed')setErr(detail)});return()=>{unsub()}},[])
  useEffect(()=>{if(!supabase)return
   supabase.auth.getSession().then(({data})=>{setUser(data.session?.user??null)}).finally(()=>setLoading(false))
   const {data:sub}=supabase.auth.onAuthStateChange((_e,s)=>setUser(s?.user??null));return()=>sub.subscription.unsubscribe()},[])
  const uid=user?.id
  useEffect(()=>{if(!isCloud)return
-  if(!uid){if(had.current){useStore.getState().clearAll();had.current=false};setReady(false);return}
+  if(!uid){if(had.current){useStore.getState().clearAll();had.current=false};setReady(false);syncStatus.set(navigator.onLine?'local':'offline',navigator.onLine?null:'Koneksi internet terputus.');return}
   had.current=true;let alive=true;setReady(false);setErr(null)
   ;(async()=>{await storeHydrated();if(!alive)return
    // first cloud login on this device: keep a copy of any local-mode data BEFORE the remote data replaces the view
-   if(!hasSeenCloud()){const st=useStore.getState();await saveLocalBackup({blocks:st.blocks,tasks:st.tasks,projects:st.projects,routines:st.routines,sessions:st.focus.sessions})}
-   const d=await remote.fetchAll();if(alive&&d){useStore.getState().setData(d);markSeenCloud()}})().catch(()=>{if(alive)setErr('Gagal sinkron dengan server. Menampilkan data lokal.')}).finally(()=>{if(alive)setReady(true)})
+   const localFirst=useStore.getState()
+   if(!hasSeenCloud())await saveLocalBackup({blocks:localFirst.blocks,tasks:localFirst.tasks,projects:localFirst.projects,routines:localFirst.routines,sessions:localFirst.focus.sessions})
+   const d=await remote.fetchAll();if(alive&&d){
+    if(!hasSeenCloud()){
+     const mergeById=<T,>(local:T[],server:T[])=>server.concat(local.filter((x:any)=>!server.some((y:any)=>y.id===x.id)))
+     const merged={blocks:mergeById(localFirst.blocks,d.blocks),tasks:mergeById(localFirst.tasks,d.tasks),sessions:mergeById(localFirst.focus.sessions,d.sessions),projects:mergeById(localFirst.projects,d.projects),routines:mergeById(localFirst.routines,d.routines)}
+     useStore.getState().setData(merged)
+     await remote.importAll({savedAt:Date.now(),blocks:merged.blocks,tasks:merged.tasks,sessions:merged.sessions,projects:merged.projects,routines:merged.routines}).catch(e=>syncStatus.set('failed',e instanceof Error?e.message:'Gagal mengimpor data lokal ke cloud.'))
+    }else useStore.getState().setData(d)
+    markSeenCloud()
+   }})().catch((e)=>{if(alive){const detail=e instanceof Error&&e.message?e.message:'Gagal memeriksa koneksi dan data server.';setErr(detail);syncStatus.set('failed',detail)}}).finally(()=>{if(alive){setReady(true);if(!navigator.onLine)syncStatus.set('offline','Koneksi internet terputus. Perubahan tetap tersimpan.')}})
   return()=>{alive=false}},[uid])
- const api:Ctx={user,loading,dataReady,syncError,
+ const api:Ctx={user,loading,dataReady,syncError,syncStatus:status,syncDetail:syncDetail,retrySync:async()=>{await remote.retry();if(navigator.onLine)try{const d=await remote.fetchAll();if(d)useStore.getState().setData(d)}catch(e){setErr(e instanceof Error?e.message:'Gagal sinkronisasi.')}},
   async signIn(email,password){try{const {error}=await supabase!.auth.signInWithPassword({email,password})
    if(!error)return null;if(/invalid login/i.test(error.message))return 'Email atau kata sandi salah';if(/not confirmed/i.test(error.message))return 'Email belum diverifikasi. Cek kotak masukmu.';if(isKeyErr(error.message))return keyErr;return generic}catch{return generic}},
   async signUp(name,email,password){try{const {data,error}=await supabase!.auth.signUp({email,password,options:{data:{full_name:name,terms_accepted_at:new Date().toISOString()},emailRedirectTo:`${window.location.origin}/auth/callback`}})

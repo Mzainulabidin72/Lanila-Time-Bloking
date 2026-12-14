@@ -6,13 +6,45 @@ import type {FocusSession} from '../lib/focusTimer'
 import type {Backup} from '../lib/localBackup'
 import type {Project} from '../lib/projects'
 import type {Routine} from '../lib/routines'
-const log=(p:PromiseLike<{error:{message:string}|null}>)=>{p.then(({error})=>{if(error)console.error('[supabase]',error.message)})}
+import {syncStatus} from '../lib/syncStatus'
+import {get,set} from 'idb-keyval'
+type QueueItem = {id:string; table:string; action:'upsert'|'delete'; row?:object}
+const QUEUE_KEY='lanila-tb-sync-queue'
+const enqueue=async(item:QueueItem)=>{const q=(await get(QUEUE_KEY) as QueueItem[]|undefined)??[];await set(QUEUE_KEY,[...q.filter(x=>x.id!==item.id||x.table!==item.table),item]);syncStatus.set(navigator.onLine?'pending':'offline','Perubahan tersimpan lokal menunggu sinkronisasi.')}
+const flush=async()=>{
+ if(!navigator.onLine||!supabase)return
+ const q=(await get(QUEUE_KEY) as QueueItem[]|undefined)??[]
+ if(!q.length)return
+ syncStatus.set('syncing','Mengirim perubahan tersimpan...')
+ const remaining:QueueItem[]=[]
+ for(const item of q){
+  const request=item.action==='delete'?supabase.from(item.table).delete().eq('id',item.id):supabase.from(item.table).upsert(item.row??{})
+  const {error}=await request
+  if(error)remaining.push(item)
+ }
+ await set(QUEUE_KEY,remaining)
+ if(remaining.length){syncStatus.set('failed',`Sinkronisasi tertunda: ${remaining.length} perubahan gagal dikirim.`);return}
+ syncStatus.set('connected','Sinkronisasi cloud berhasil.')
+}
+if(typeof window!== 'undefined'){window.addEventListener('online',()=>void flush());window.addEventListener('offline',()=>syncStatus.set('offline','Koneksi internet terputus. Perubahan tetap tersimpan.'))}
+const mutate=async(item:QueueItem)=>{
+ if(!navigator.onLine||!supabase){await enqueue(item);return}
+ syncStatus.set('syncing','Mengirim perubahan...')
+ const request=item.action==='delete'?supabase.from(item.table).delete().eq('id',item.id):supabase.from(item.table).upsert(item.row??{})
+ const {error}=await request
+ if(error){console.error('[supabase]',error.message);await enqueue(item);syncStatus.set('failed',error.message);return}
+ syncStatus.set('connected','Sinkronisasi cloud berhasil.')
+}
 // user_id comes from DB default auth.uid() and is enforced by RLS; the client never sends it.
 export const remote={
+ retry:flush,
  async fetchAll(){
   if(!supabase)return null
+  syncStatus.set('syncing','Memeriksa sinkronisasi dengan server...')
   const [b,t,s,pj,rt]=await Promise.all([supabase.from('tb_time_blocks').select('*').order('block_date').order('start_time'),supabase.from('tb_tasks').select('*').order('created_at'),supabase.from('tb_focus_sessions').select('id,session_type,status,task_id,project_id,objective,planned_seconds,actual_seconds,started_at,ended_at,minutes').order('ended_at'),supabase.from('tb_projects').select('*').order('created_at'),supabase.from('tb_routines').select('*').order('created_at')])
-  if(b.error)throw b.error;if(t.error)throw t.error;if(s.error)throw s.error;if(pj.error)throw pj.error;if(rt.error)throw rt.error
+  const failed=[b.error,t.error,s.error,pj.error,rt.error].find(Boolean)
+  if(failed){syncStatus.set('failed',failed?.message??'Gagal membaca data server.');throw failed}
+  syncStatus.set('connected','Data server berhasil diverifikasi.')
   return {blocks:(b.data??[]).map(rowToBlock),tasks:(t.data??[]).map(rowToTask),sessions:(s.data??[]).map(rowToSession),projects:(pj.data??[]).map(rowToProject),routines:(rt.data??[]).map(rowToRoutine)}},
  /** User-initiated import of the local backup. Parent rows first; dangling links are dropped. Idempotent by id. */
  async importAll(b:Backup){
@@ -26,12 +58,12 @@ export const remote={
   const done:{table:string;count:number}[]=[]
   for(const [table,rows] of steps){if(!rows.length)continue;const {error}=await supabase.from(table).upsert(rows);if(error)throw new Error(`${table}: ${error.message}`);done.push({table,count:rows.length})}
   return done},
- upsertTask:(t:Task)=>{if(supabase)log(supabase.from('tb_tasks').upsert(taskToRow(t)))},
- deleteTask:(id:string)=>{if(supabase)log(supabase.from('tb_tasks').delete().eq('id',id))},
- upsertBlock:(b:Block)=>{if(supabase)log(supabase.from('tb_time_blocks').upsert(blockToRow(b)))},
- deleteBlock:(id:string)=>{if(supabase)log(supabase.from('tb_time_blocks').delete().eq('id',id))},
- upsertProject:(p:Project)=>{if(supabase)log(supabase.from('tb_projects').upsert(projectToRow(p)))},
- deleteProject:(id:string)=>{if(supabase)log(supabase.from('tb_projects').delete().eq('id',id))},
- upsertRoutine:(r:Routine)=>{if(supabase)log(supabase.from('tb_routines').upsert(routineToRow(r)))},
- deleteRoutine:(id:string)=>{if(supabase)log(supabase.from('tb_routines').delete().eq('id',id))},
- upsertSession:(x:FocusSession)=>{if(supabase)log(supabase.from('tb_focus_sessions').upsert(sessionToRow(x)))}} // idempotent by id
+ upsertTask:(t:Task)=>void mutate({id:t.id,table:'tb_tasks',action:'upsert',row:taskToRow(t)}),
+ deleteTask:(id:string)=>void mutate({id,table:'tb_tasks',action:'delete'}),
+ upsertBlock:(b:Block)=>void mutate({id:b.id,table:'tb_time_blocks',action:'upsert',row:blockToRow(b)}),
+ deleteBlock:(id:string)=>void mutate({id,table:'tb_time_blocks',action:'delete'}),
+ upsertProject:(p:Project)=>void mutate({id:p.id,table:'tb_projects',action:'upsert',row:projectToRow(p)}),
+ deleteProject:(id:string)=>void mutate({id,table:'tb_projects',action:'delete'}),
+ upsertRoutine:(r:Routine)=>void mutate({id:r.id,table:'tb_routines',action:'upsert',row:routineToRow(r)}),
+ deleteRoutine:(id:string)=>void mutate({id,table:'tb_routines',action:'delete'}),
+ upsertSession:(x:FocusSession)=>void mutate({id:x.id,table:'tb_focus_sessions',action:'upsert',row:sessionToRow(x)})} // idempotent by id

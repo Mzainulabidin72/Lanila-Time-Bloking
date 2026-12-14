@@ -1,5 +1,17 @@
 # Lanila Time Blocking (v0.1 core)
 React + Vite + TypeScript + Tailwind 3 + Zustand (IndexedDB persistence via idb-keyval).
+
+## Dashboard redesign
+Versi saat ini menggunakan dashboard Ringkasan yang lebih padat dan premium:
+- sapaan dinamis dan tanggal lokal Indonesia;
+- lima KPI berdasarkan jadwal, tugas, dan sesi fokus nyata;
+- linimasa harian dengan navigasi tanggal, status lewat/saat ini/mendatang, dan tautan ke Jadwal Saya;
+- progres harian, tugas prioritas, aktivitas berikutnya, dan insight 7 hari;
+- sidebar responsif tanpa menu integrasi ekosistem;
+- status sinkronisasi cloud dengan indikator, detail error, dan retry manual.
+
+## Sinkronisasi
+Supabase bersifat optional. Pada login cloud pertama, data lokal dicadangkan lalu digabungkan dengan data server berdasarkan ID; data server tetap menjadi data utama untuk ID yang sudah ada. Perubahan ditulis ulang secara idempoten berdasarkan ID, sementara operasi yang gagal disimpan dalam antrean IndexedDB dan dikirim ulang saat online atau lewat tombol **Coba lagi**.
 ## Status - read first
 This archive was generated in an environment WITHOUT network access: `npm install`, type check, tests and build were NOT run. No lockfile is included. Run `npm install` first and fix any type errors that appear.
 ## Commands

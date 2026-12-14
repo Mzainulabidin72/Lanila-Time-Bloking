@@ -3,7 +3,8 @@
  :root{--bg:#F6F8FC;--surface:#FFFFFF;--elevated:#EEF2F8;--text:#152238;--muted:#5B6B83;--line:#E3E8F0;--line-strong:#C9D2E1;--accent:#7445FF}
  .dark{--bg:#10141F;--surface:#191F2D;--elevated:#222A3A;--text:#F4F6FC;--muted:#A6B0C3;--line:#2E3750;--line-strong:#434F6D;--accent:#A78BFF}
  body{@apply bg-bg font-sans text-ink antialiased transition-colors}}
-.card{@apply rounded-2xl border border-line bg-surface p-5}
+.card{@apply rounded-2xl border border-line bg-surface p-5 shadow-[0_1px_2px_rgba(21,34,56,.03),0_8px_24px_rgba(21,34,56,.035)] transition-colors}
 .btn{@apply rounded-xl bg-brand-violet px-4 py-2 text-sm font-medium text-white hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-violet}
+.icon-btn{@apply flex h-9 w-9 items-center justify-center rounded-xl border border-line text-muted transition-colors hover:border-strong hover:bg-elevated hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-violet}
 .inp{@apply w-full rounded-xl border border-strong bg-bg px-3 py-2 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-violet disabled:opacity-50}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
