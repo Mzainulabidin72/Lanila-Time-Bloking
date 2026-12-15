@@ -24,7 +24,7 @@ const flush=async()=>{
  }
  await set(QUEUE_KEY,remaining)
  if(remaining.length){syncStatus.set('failed',`Sinkronisasi tertunda: ${remaining.length} perubahan gagal dikirim.`);return}
- syncStatus.set('connected','Sinkronisasi cloud berhasil.')
+ syncStatus.set('connected','Perubahan berhasil disimpan di cloud.')
 }
 if(typeof window!== 'undefined'){window.addEventListener('online',()=>void flush());window.addEventListener('offline',()=>syncStatus.set('offline','Koneksi internet terputus. Perubahan tetap tersimpan.'))}
 const mutate=async(item:QueueItem)=>{
@@ -33,7 +33,7 @@ const mutate=async(item:QueueItem)=>{
  const request=item.action==='delete'?supabase.from(item.table).delete().eq('id',item.id):supabase.from(item.table).upsert(item.row??{})
  const {error}=await request
  if(error){console.error('[supabase]',error.message);await enqueue(item);syncStatus.set('failed',error.message);return}
- syncStatus.set('connected','Sinkronisasi cloud berhasil.')
+ syncStatus.set('connected','Perubahan berhasil disimpan di cloud.')
 }
 // user_id comes from DB default auth.uid() and is enforced by RLS; the client never sends it.
 export const remote={
@@ -44,7 +44,7 @@ export const remote={
   const [b,t,s,pj,rt]=await Promise.all([supabase.from('tb_time_blocks').select('*').order('block_date').order('start_time'),supabase.from('tb_tasks').select('*').order('created_at'),supabase.from('tb_focus_sessions').select('id,session_type,status,task_id,project_id,objective,planned_seconds,actual_seconds,started_at,ended_at,minutes').order('ended_at'),supabase.from('tb_projects').select('*').order('created_at'),supabase.from('tb_routines').select('*').order('created_at')])
   const failed=[b.error,t.error,s.error,pj.error,rt.error].find(Boolean)
   if(failed){syncStatus.set('failed',failed?.message??'Gagal membaca data server.');throw failed}
-  syncStatus.set('connected','Data server berhasil diverifikasi.')
+  syncStatus.set('connected','Koneksi server dan data berhasil diperiksa.')
   return {blocks:(b.data??[]).map(rowToBlock),tasks:(t.data??[]).map(rowToTask),sessions:(s.data??[]).map(rowToSession),projects:(pj.data??[]).map(rowToProject),routines:(rt.data??[]).map(rowToRoutine)}},
  /** User-initiated import of the local backup. Parent rows first; dangling links are dropped. Idempotent by id. */
  async importAll(b:Backup){

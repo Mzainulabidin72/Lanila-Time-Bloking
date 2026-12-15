@@ -49,9 +49,10 @@ function Shell(){
     {user&&<div className="border-t border-line pt-2"><UserMenu/></div>}</div>
   </aside>
   <main className="min-w-0 flex-1 bg-bg p-4 md:p-7 lg:p-8">
+   {!isCloud&&<div role="status" className="mb-4 flex items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-xs text-muted"><WifiOff size={13} className="text-muted"/>Data disimpan lokal di perangkat ini</div>}
    {isCloud&&cloudStatus!=='connected'&&<div role="status" className={`mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${syncTone}`}>
     <span className="flex items-center gap-2">{syncIcon}{syncMessage}</span>
-    {cloudStatus==='failed'&&<button type="button" onClick={()=>void retrySync()} className="inline-flex items-center gap-1 rounded-lg border border-current px-2 py-1 font-medium"><RefreshCw size={13}/>Coba lagi</button>}
+    {(cloudStatus==='failed'||cloudStatus==='offline')&&<button type="button" onClick={()=>void retrySync()} className="inline-flex items-center gap-1 rounded-lg border border-current px-2 py-1 font-medium"><RefreshCw size={13}/>Coba lagi</button>}
    </div>}<Outlet/></main></div>}
 export default function App(){
  return <Routes>

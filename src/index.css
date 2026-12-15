@@ -7,4 +7,8 @@
 .btn{@apply rounded-xl bg-brand-violet px-4 py-2 text-sm font-medium text-white hover:opacity-90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-violet}
 .icon-btn{@apply flex h-9 w-9 items-center justify-center rounded-xl border border-line text-muted transition-colors hover:border-strong hover:bg-elevated hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-violet}
 .inp{@apply w-full rounded-xl border border-strong bg-bg px-3 py-2 text-sm text-ink placeholder:text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-violet disabled:opacity-50}
+dialog[open]{animation:lanila-modal-in .18s ease-out}
+dialog[open]::backdrop{animation:lanila-backdrop-in .18s ease-out}
+@keyframes lanila-modal-in{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes lanila-backdrop-in{from{opacity:0}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
