@@ -1,5 +1,6 @@
 import {NavLink,Navigate,Outlet,Route,Routes,useLocation} from 'react-router-dom'
-import {useEffect,useState} from 'react'
+import {Component,useEffect,useState} from 'react'
+import type {ErrorInfo,ReactNode} from 'react'
 import {LayoutDashboard,CalendarDays,CheckSquare,Timer,Settings as Cog,Menu,X,FolderKanban,Repeat,ChartNoAxesCombined,Cloud,RefreshCw,WifiOff} from 'lucide-react'
 import type {LucideIcon} from 'lucide-react'
 import {GuestOnly,Protected,useAuth} from './lib/auth'
@@ -22,6 +23,12 @@ import Analytics from './pages/Analytics'
 type Item=readonly [string,LucideIcon,string]
 const nav:Item[]=[['/',LayoutDashboard,'Ringkasan'],['/jadwal',CalendarDays,'Jadwal Saya'],['/tugas',CheckSquare,'Tugas'],['/proyek',FolderKanban,'Proyek'],['/fokus',Timer,'Mode Fokus'],['/rutinitas',Repeat,'Rutinitas'],['/analitik',ChartNoAxesCombined,'Analitik']]
 const settingsNav:Item[]=[['/pengaturan',Cog,'Pengaturan']]
+class TasksErrorBoundary extends Component<{children:ReactNode},{error:Error|null}>{
+ state:{error:Error|null}={error:null}
+ static getDerivedStateFromError(error:Error){return {error}}
+ componentDidCatch(error:Error,info:ErrorInfo){console.error('[tugas] Gagal merender halaman tugas.',error,info)}
+ render(){if(this.state.error)return <section role="alert" className="card mx-auto max-w-xl space-y-3"><h1 className="text-xl font-semibold">Tugas tidak dapat ditampilkan</h1><p className="text-sm text-muted">Terjadi kendala saat menampilkan halaman. Data tugas tidak dihapus; coba muat tampilannya lagi.</p><button type="button" className="btn" onClick={()=>this.setState({error:null})}>Coba lagi</button></section>;return this.props.children}
+}
 const renderLink=([to,I,l]:Item)=><NavLink key={to} to={to} end={to==='/'} className={({isActive})=>`group flex items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2.5 text-sm transition-all focus-visible:outline focus-visible:outline-2 active:scale-[.98] ${isActive?'bg-brand-violet/10 font-semibold text-accent shadow-[inset_3px_0_0_0_var(--accent)]':'text-muted hover:bg-elevated hover:text-ink'}`}><I size={18} className="shrink-0"/><span>{l}</span></NavLink>
 function Shell(){
  useFocusEngine()
@@ -58,5 +65,5 @@ export default function App(){
  return <Routes>
   <Route element={<GuestOnly/>}><Route path="/login" element={<Login/>}/><Route path="/register" element={<Register/>}/><Route path="/forgot-password" element={<Forgot/>}/></Route>
   <Route path="/reset-password" element={<Reset/>}/><Route path="/auth/callback" element={<AuthCallback/>}/><Route path="/syarat-ketentuan" element={<Terms/>}/>
-  <Route element={<Protected/>}><Route element={<Shell/>}><Route index element={<Overview/>}/><Route path="jadwal" element={<Schedule/>}/><Route path="tugas" element={<Tasks/>}/><Route path="fokus" element={<Focus/>}/><Route path="proyek" element={<Projects/>}/><Route path="proyek/:projectId" element={<Projects/>}/><Route path="rutinitas" element={<Routines/>}/><Route path="analitik" element={<Analytics/>}/><Route path="integrasi" element={<Navigate to="/" replace/>}/><Route path="pengaturan" element={<Settings/>}/></Route></Route>
+  <Route element={<Protected/>}><Route element={<Shell/>}><Route index element={<Overview/>}/><Route path="jadwal" element={<Schedule/>}/><Route path="tugas" element={<TasksErrorBoundary><Tasks/></TasksErrorBoundary>}/><Route path="fokus" element={<Focus/>}/><Route path="proyek" element={<Projects/>}/><Route path="proyek/:projectId" element={<Projects/>}/><Route path="rutinitas" element={<Routines/>}/><Route path="analitik" element={<Analytics/>}/><Route path="integrasi" element={<Navigate to="/" replace/>}/><Route path="pengaturan" element={<Settings/>}/></Route></Route>
   <Route path="*" element={<Navigate to="/" replace/>}/></Routes>}

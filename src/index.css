@@ -11,4 +11,13 @@ dialog[open]{animation:lanila-modal-in .18s ease-out}
 dialog[open]::backdrop{animation:lanila-backdrop-in .18s ease-out}
 @keyframes lanila-modal-in{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes lanila-backdrop-in{from{opacity:0}to{opacity:1}}
+.page-enter{animation:lanila-rise .28s cubic-bezier(.2,.7,.2,1) both}
+.stagger-enter{animation:lanila-rise .32s cubic-bezier(.2,.7,.2,1) both}
+.schedule-grid-enter{animation:lanila-grid-in .22s ease-out both}
+.timeline-block{animation:lanila-block-in .2s ease-out both}
+.animate-soft-in{animation:lanila-soft-in .18s ease-out both}
+@keyframes lanila-rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes lanila-grid-in{from{opacity:.72;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}
+@keyframes lanila-block-in{from{opacity:0;transform:scale(.985)}to{opacity:1;transform:scale(1)}}
+@keyframes lanila-soft-in{from{opacity:.45}to{opacity:1}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

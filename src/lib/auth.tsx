@@ -6,7 +6,7 @@ import {remote} from '../repositories/remote'
 import {useStore} from '../stores/useStore'
 import {saveLocalBackup,hasSeenCloud,markSeenCloud} from './localBackup'
 import {syncStatus,SyncStatus} from './syncStatus'
-interface Ctx{user:User|null;loading:boolean;dataReady:boolean;syncError:string|null;syncStatus:SyncStatus;syncDetail:string|null;retrySync:()=>Promise<void>
+interface Ctx{user:User|null;loading:boolean;dataReady:boolean;dataError:string|null;syncError:string|null;syncStatus:SyncStatus;syncDetail:string|null;retrySync:()=>Promise<void>
  signIn:(e:string,p:string)=>Promise<string|null>;signUp:(n:string,e:string,p:string)=>Promise<{error:string|null;verify:boolean}>
  signOut:()=>Promise<void>;resetPassword:(e:string)=>Promise<void>;updatePassword:(p:string)=>Promise<string|null>;updateName:(n:string)=>Promise<string|null>}
 const C=createContext<Ctx>(null!)
@@ -16,7 +16,7 @@ const keyErr='Konfigurasi Supabase tidak valid (kunci API). Periksa VITE_SUPABAS
 const isKeyErr=(m:string)=>/api key|apikey|jwt/i.test(m)
 const storeHydrated=()=>new Promise<void>(res=>{if(useStore.persist.hasHydrated())res();else{const un=useStore.persist.onFinishHydration(()=>{un();res()})}})
 export function AuthProvider({children}:{children:ReactNode}){
- const [user,setUser]=useState<User|null>(null);const [loading,setLoading]=useState(isCloud);const [dataReady,setReady]=useState(!isCloud);const [syncError,setErr]=useState<string|null>(null)
+ const [user,setUser]=useState<User|null>(null);const [loading,setLoading]=useState(isCloud);const [dataReady,setReady]=useState(!isCloud);const [dataError,setDataError]=useState<string|null>(null);const [syncError,setErr]=useState<string|null>(null)
  const [status,setStatus]=useState<SyncStatus>(isCloud?'syncing':'local');const [syncDetail,setDetail]=useState<string|null>(null)
  const had=useRef(false)
  useEffect(()=>{const unsub=syncStatus.subscribe((next,detail)=>{setStatus(next);setDetail(detail);if(next==='failed')setErr(detail)});return()=>{unsub()}},[])
@@ -25,8 +25,8 @@ export function AuthProvider({children}:{children:ReactNode}){
   const {data:sub}=supabase.auth.onAuthStateChange((_e,s)=>setUser(s?.user??null));return()=>sub.subscription.unsubscribe()},[])
  const uid=user?.id
  useEffect(()=>{if(!isCloud)return
-  if(!uid){if(had.current){useStore.getState().clearAll();had.current=false};setReady(false);syncStatus.set(navigator.onLine?'local':'offline',navigator.onLine?null:'Koneksi internet terputus.');return}
-  had.current=true;let alive=true;setReady(false);setErr(null)
+  if(!uid){if(had.current){useStore.getState().clearAll();had.current=false};setReady(false);setDataError(null);syncStatus.set(navigator.onLine?'local':'offline',navigator.onLine?null:'Koneksi internet terputus.');return}
+  had.current=true;let alive=true;setReady(false);setDataError(null);setErr(null)
   ;(async()=>{await storeHydrated();if(!alive)return
    // first cloud login on this device: keep a copy of any local-mode data BEFORE the remote data replaces the view
    const localFirst=useStore.getState()
@@ -38,10 +38,10 @@ export function AuthProvider({children}:{children:ReactNode}){
      useStore.getState().setData(merged)
      await remote.importAll({savedAt:Date.now(),blocks:merged.blocks,tasks:merged.tasks,sessions:merged.sessions,projects:merged.projects,routines:merged.routines}).catch(e=>syncStatus.set('failed',e instanceof Error?e.message:'Gagal mengimpor data lokal ke cloud.'))
     }else useStore.getState().setData(d)
-    markSeenCloud()
-   }})().catch((e)=>{if(alive){const detail=e instanceof Error&&e.message?e.message:'Gagal memeriksa koneksi dan data server.';setErr(detail);syncStatus.set('failed',detail)}}).finally(()=>{if(alive){setReady(true);if(!navigator.onLine)syncStatus.set('offline','Koneksi internet terputus. Perubahan tetap tersimpan.')}})
+    markSeenCloud();setDataError(null)
+   }})().catch((e)=>{if(alive){const detail=e instanceof Error&&e.message?e.message:'Gagal memeriksa koneksi dan data server.';setDataError(detail);setErr(detail);syncStatus.set('failed',detail)}}).finally(()=>{if(alive){setReady(true);if(!navigator.onLine)syncStatus.set('offline','Koneksi internet terputus. Perubahan tetap tersimpan.')}})
   return()=>{alive=false}},[uid])
- const api:Ctx={user,loading,dataReady,syncError,syncStatus:status,syncDetail:syncDetail,retrySync:async()=>{await remote.retry();if(navigator.onLine)try{const d=await remote.fetchAll();if(d)useStore.getState().setData(d)}catch(e){setErr(e instanceof Error?e.message:'Gagal sinkronisasi.')}},
+ const api:Ctx={user,loading,dataReady,dataError,syncError,syncStatus:status,syncDetail:syncDetail,retrySync:async()=>{try{await remote.retry();if(navigator.onLine){const d=await remote.fetchAll();if(d){useStore.getState().setData(d);setDataError(null)}}}catch(e){const detail=e instanceof Error?e.message:'Gagal sinkronisasi.';setDataError(detail);setErr(detail);syncStatus.set('failed',detail)}},
   async signIn(email,password){try{const {error}=await supabase!.auth.signInWithPassword({email,password})
    if(!error)return null;if(/invalid login/i.test(error.message))return 'Email atau kata sandi salah';if(/not confirmed/i.test(error.message))return 'Email belum diverifikasi. Cek kotak masukmu.';if(isKeyErr(error.message))return keyErr;return generic}catch{return generic}},
   async signUp(name,email,password){try{const {data,error}=await supabase!.auth.signUp({email,password,options:{data:{full_name:name,terms_accepted_at:new Date().toISOString()},emailRedirectTo:`${window.location.origin}/auth/callback`}})
