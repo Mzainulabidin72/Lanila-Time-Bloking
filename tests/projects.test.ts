@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest'
-import {Project,projectMatchesFilter,projectState,projectStats} from '../src/lib/projects'
+import {Project,projectMatchesFilter,projectProgress,projectState,projectStats,sortProjects} from '../src/lib/projects'
 import type {Task} from '../src/stores/useStore'
 
 const project:Project={id:'p1',name:'Project',color:'#7445FF',status:'active'}
@@ -29,5 +29,16 @@ describe('projects',()=>{
   expect(projectMatchesFilter('done','done')).toBe(true)
   expect(projectMatchesFilter('archived','archived')).toBe(true)
   expect(projectMatchesFilter('late','all')).toBe(true)
+ })
+
+ it('sorts projects by creation, progress, and deadline without mutating input',()=>{
+  const projects=[{...project,id:'late',name:'Later',createdAt:20,deadline:'2026-12-20'},{...project,id:'early',name:'Earlier',createdAt:10,deadline:'2026-12-10'}]
+  const tasks=[task('done','done','late'),task('open','todo','early'),task('open-2','todo','early')]
+  expect(sortProjects(projects,tasks,'newest').map(p=>p.id)).toEqual(['late','early'])
+  expect(sortProjects(projects,tasks,'oldest').map(p=>p.id)).toEqual(['early','late'])
+  expect(sortProjects(projects,tasks,'progress').map(p=>p.id)).toEqual(['late','early'])
+  expect(sortProjects(projects,tasks,'deadline').map(p=>p.id)).toEqual(['early','late'])
+  expect(projectProgress(projects,tasks)).toBe(33)
+  expect(projects.map(p=>p.id)).toEqual(['late','early'])
  })
 })

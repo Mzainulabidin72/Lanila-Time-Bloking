@@ -10,6 +10,7 @@ import {syncStatus} from '../lib/syncStatus'
 import {get,set} from 'idb-keyval'
 import {logSupabaseError,SupabaseDataError,supabaseErrorMessage} from '../lib/supabaseErrors'
 type QueueItem = {id:string; table:string; action:'upsert'|'delete'; row?:object}
+export type MutationResult='synced'|'queued'|'local'
 const QUEUE_KEY='lanila-tb-sync-queue'
 const enqueue=async(item:QueueItem)=>{const q=(await get(QUEUE_KEY) as QueueItem[]|undefined)??[];await set(QUEUE_KEY,[...q.filter(x=>x.id!==item.id||x.table!==item.table),item]);syncStatus.set(navigator.onLine?'pending':'offline','Perubahan tersimpan lokal menunggu sinkronisasi.')}
 const flush=async()=>{
@@ -21,7 +22,7 @@ const flush=async()=>{
  for(const item of q){
   const request=item.action==='delete'?supabase.from(item.table).delete().eq('id',item.id):supabase.from(item.table).upsert(item.row??{})
   const {error}=await request
-  if(error)remaining.push(item)
+  if(error){logSupabaseError(`retry ${item.action} ${item.table}`,error);remaining.push(item)}
  }
  await set(QUEUE_KEY,remaining)
  if(remaining.length){syncStatus.set('failed',`Sinkronisasi tertunda: ${remaining.length} perubahan gagal dikirim.`);return}
@@ -29,12 +30,14 @@ const flush=async()=>{
 }
 if(typeof window!== 'undefined'){window.addEventListener('online',()=>void flush());window.addEventListener('offline',()=>syncStatus.set('offline','Koneksi internet terputus. Perubahan tetap tersimpan.'))}
 const mutate=async(item:QueueItem)=>{
- if(!navigator.onLine||!supabase){await enqueue(item);return}
+ if(!supabase)return 'local' as const
+ if(!navigator.onLine){await enqueue(item);return 'queued' as const}
  syncStatus.set('syncing','Mengirim perubahan...')
  const request=item.action==='delete'?supabase.from(item.table).delete().eq('id',item.id):supabase.from(item.table).upsert(item.row??{})
  const {error}=await request
- if(error){logSupabaseError(`${item.action} ${item.table}`,error);await enqueue(item);syncStatus.set('failed',supabaseErrorMessage(new SupabaseDataError(error,item.table).kind));return}
+ if(error){logSupabaseError(`${item.action} ${item.table}`,error);await enqueue(item);syncStatus.set('failed',supabaseErrorMessage(new SupabaseDataError(error,item.table).kind));return 'queued' as const}
  syncStatus.set('connected','Perubahan berhasil disimpan di cloud.')
+ return 'synced' as const
 }
 // user_id comes from DB default auth.uid() and is enforced by RLS; the client never sends it.
 export const remote={
@@ -63,8 +66,8 @@ export const remote={
  deleteTask:(id:string)=>void mutate({id,table:'tb_tasks',action:'delete'}),
  upsertBlock:(b:Block)=>void mutate({id:b.id,table:'tb_time_blocks',action:'upsert',row:blockToRow(b)}),
  deleteBlock:(id:string)=>void mutate({id,table:'tb_time_blocks',action:'delete'}),
- upsertProject:(p:Project)=>void mutate({id:p.id,table:'tb_projects',action:'upsert',row:projectToRow(p)}),
- deleteProject:(id:string)=>void mutate({id,table:'tb_projects',action:'delete'}),
+ upsertProject:(p:Project)=>mutate({id:p.id,table:'tb_projects',action:'upsert',row:projectToRow(p)}),
+ deleteProject:(id:string)=>mutate({id,table:'tb_projects',action:'delete'}),
  upsertRoutine:(r:Routine)=>void mutate({id:r.id,table:'tb_routines',action:'upsert',row:routineToRow(r)}),
  deleteRoutine:(id:string)=>void mutate({id,table:'tb_routines',action:'delete'}),
  upsertSession:(x:FocusSession)=>void mutate({id:x.id,table:'tb_focus_sessions',action:'upsert',row:sessionToRow(x)})} // idempotent by id

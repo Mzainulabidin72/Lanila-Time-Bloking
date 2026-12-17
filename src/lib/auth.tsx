@@ -58,6 +58,7 @@ export function AuthProvider({children}:{children:ReactNode}){
  return <C.Provider value={api}>{children}</C.Provider>}
 const Loading=()=>{const loc=useLocation()
  if(loc.pathname==='/tugas')return <div role="status" aria-label="Memuat tugas" className="mx-auto max-w-6xl space-y-5 p-4 md:p-8"><div className="h-8 w-40 animate-pulse rounded-lg bg-line"/><div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{[0,1,2,3].map(x=><div key={x} className="card h-24 animate-pulse bg-elevated"/>)}</div><div className="card h-16 animate-pulse bg-elevated"/>{[0,1,2].map(x=><div key={x} className="card h-20 animate-pulse bg-elevated"/>)}</div>
+ if(loc.pathname.startsWith('/proyek'))return <div role="status" aria-label="Memuat proyek" className="mx-auto max-w-6xl space-y-5 p-4 md:p-8"><div className="h-8 w-48 animate-pulse rounded-lg bg-line"/><div className="grid grid-cols-2 gap-3 xl:grid-cols-4">{[0,1,2,3].map(x=><div key={x} className="card h-24 animate-pulse bg-elevated"/>)}</div><div className="card h-12 animate-pulse bg-elevated"/><div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{[0,1,2].map(x=><div key={x} className="card h-72 animate-pulse bg-elevated"/>)}</div></div>
  return <p role="status" className="p-8 text-sm text-muted">Memuat…</p>}
 export function Protected(){const {user,loading,dataReady}=useAuth();const loc=useLocation()
  if(loading||(isCloud&&user&&!dataReady))return <Loading/>

@@ -12,7 +12,7 @@ export type Focus=FocusState
 const idb:StateStorage={getItem:async k=>(await get(k))??null,setItem:(k,v)=>set(k,v),removeItem:k=>del(k)}
 const F0:Focus={active:null,summary:null,sessions:[],settings:DEFAULT_SETTINGS}
 interface S{blocks:Block[];tasks:Task[];focus:Focus;prefs:Prefs;projects:Project[];routines:Routine[]
- setPrefs:(p:Prefs)=>void;setData:(d:{blocks:Block[];tasks:Task[];sessions?:FocusSession[];projects?:Project[];routines?:Routine[]})=>void;clearAll:()=>void;addProject:(p:Project)=>void;updateProject:(p:Project)=>void;delProject:(id:string)=>void;addRoutine:(r:Routine)=>void;updateRoutine:(r:Routine)=>void;delRoutine:(id:string)=>void
+ setPrefs:(p:Prefs)=>void;setData:(d:{blocks:Block[];tasks:Task[];sessions?:FocusSession[];projects?:Project[];routines?:Routine[]})=>void;clearAll:()=>void;addProject:(p:Project)=>Promise<'synced'|'queued'|'local'>;updateProject:(p:Project)=>Promise<'synced'|'queued'|'local'>;delProject:(id:string)=>Promise<'synced'|'queued'|'local'>;addRoutine:(r:Routine)=>void;updateRoutine:(r:Routine)=>void;delRoutine:(id:string)=>void
  addBlock:(b:Block)=>void;updateBlock:(b:Block)=>void;delBlock:(id:string)=>void;toggleBlock:(id:string)=>void
  addTask:(t:Task)=>void;setTask:(id:string,p:Partial<Task>)=>void;delTask:(id:string)=>void
  startSession:(o:{type:SessionType;taskId?:string;projectId?:string;objective?:string})=>void;pauseFocus:()=>void;resumeFocus:()=>void;resetFocus:()=>void
@@ -20,10 +20,10 @@ interface S{blocks:Block[];tasks:Task[];focus:Focus;prefs:Prefs;projects:Project
 export const useStore=create<S>()(persist((s,g)=>({
  blocks:[],tasks:[],focus:F0,prefs:{startHour:6,endHour:22},projects:[],routines:[],
  setPrefs:p=>s({prefs:p}),
- addProject:p=>{const np={...p,createdAt:p.createdAt??Date.now()};s(st=>({projects:st.projects.some(x=>x.id===np.id)?st.projects.map(x=>x.id===np.id?np:x):[...st.projects,np]}));remote.upsertProject(np)},
- updateProject:p=>{s(st=>({projects:st.projects.map(x=>x.id===p.id?p:x)}));remote.upsertProject(p)},
- delProject:id=>{ // policy: tasks and blocks are KEPT and only unlinked (DB: on delete set null)
-  s(st=>({projects:st.projects.filter(x=>x.id!==id),tasks:st.tasks.map(t=>t.projectId===id?{...t,projectId:undefined}:t),blocks:st.blocks.map(b=>b.projectId===id?{...b,projectId:undefined}:b)}));remote.deleteProject(id)},
+ addProject:async p=>{const np={...p,createdAt:p.createdAt??Date.now()};s(st=>({projects:st.projects.some(x=>x.id===np.id)?st.projects.map(x=>x.id===np.id?np:x):[...st.projects,np]}));return remote.upsertProject(np)},
+ updateProject:async p=>{s(st=>({projects:st.projects.map(x=>x.id===p.id?p:x)}));return remote.upsertProject(p)},
+ delProject:async id=>{ // policy: tasks and blocks are KEPT and only unlinked (DB: on delete set null)
+  s(st=>({projects:st.projects.filter(x=>x.id!==id),tasks:st.tasks.map(t=>t.projectId===id?{...t,projectId:undefined}:t),blocks:st.blocks.map(b=>b.projectId===id?{...b,projectId:undefined}:b)}));return remote.deleteProject(id)},
  addRoutine:r=>{s(st=>({routines:st.routines.some(x=>x.id===r.id)?st.routines.map(x=>x.id===r.id?r:x):[...st.routines,r]}));remote.upsertRoutine(r)},
  updateRoutine:r=>{s(st=>({routines:st.routines.map(x=>x.id===r.id?r:x)}));remote.upsertRoutine(r)},
  delRoutine:id=>{ // applied blocks are KEPT and only unlinked from the routine (DB: on delete set null)
