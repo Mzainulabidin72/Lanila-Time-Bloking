@@ -8,6 +8,7 @@ import type {Project} from '../lib/projects'
 import type {Routine} from '../lib/routines'
 import {syncStatus} from '../lib/syncStatus'
 import {get,set} from 'idb-keyval'
+import {logSupabaseError,SupabaseDataError,supabaseErrorMessage} from '../lib/supabaseErrors'
 type QueueItem = {id:string; table:string; action:'upsert'|'delete'; row?:object}
 const QUEUE_KEY='lanila-tb-sync-queue'
 const enqueue=async(item:QueueItem)=>{const q=(await get(QUEUE_KEY) as QueueItem[]|undefined)??[];await set(QUEUE_KEY,[...q.filter(x=>x.id!==item.id||x.table!==item.table),item]);syncStatus.set(navigator.onLine?'pending':'offline','Perubahan tersimpan lokal menunggu sinkronisasi.')}
@@ -32,7 +33,7 @@ const mutate=async(item:QueueItem)=>{
  syncStatus.set('syncing','Mengirim perubahan...')
  const request=item.action==='delete'?supabase.from(item.table).delete().eq('id',item.id):supabase.from(item.table).upsert(item.row??{})
  const {error}=await request
- if(error){console.error('[supabase]',error.message);await enqueue(item);syncStatus.set('failed',error.message);return}
+ if(error){logSupabaseError(`${item.action} ${item.table}`,error);await enqueue(item);syncStatus.set('failed',supabaseErrorMessage(new SupabaseDataError(error,item.table).kind));return}
  syncStatus.set('connected','Perubahan berhasil disimpan di cloud.')
 }
 // user_id comes from DB default auth.uid() and is enforced by RLS; the client never sends it.
@@ -42,8 +43,8 @@ export const remote={
   if(!supabase)return null
   syncStatus.set('syncing','Memeriksa sinkronisasi dengan server...')
   const [b,t,s,pj,rt]=await Promise.all([supabase.from('tb_time_blocks').select('*').order('block_date').order('start_time'),supabase.from('tb_tasks').select('*').order('created_at'),supabase.from('tb_focus_sessions').select('id,session_type,status,task_id,project_id,objective,planned_seconds,actual_seconds,started_at,ended_at,minutes').order('ended_at'),supabase.from('tb_projects').select('*').order('created_at'),supabase.from('tb_routines').select('*').order('created_at')])
-  const failed=[b.error,t.error,s.error,pj.error,rt.error].find(Boolean)
-  if(failed){syncStatus.set('failed',failed?.message??'Gagal membaca data server.');throw failed}
+  const failures=[['tb_time_blocks',b.error],['tb_tasks',t.error],['tb_focus_sessions',s.error],['tb_projects',pj.error],['tb_routines',rt.error]].filter((entry):entry is [string,NonNullable<typeof b.error>]=>!!entry[1])
+  if(failures.length){failures.forEach(([table,error])=>logSupabaseError(`select ${table}`,error));const [table,error]=failures.find(([name])=>name==='tb_tasks')??failures[0];const failure=new SupabaseDataError(error,table);syncStatus.set('failed',supabaseErrorMessage(failure.kind));throw failure}
   syncStatus.set('connected','Koneksi server dan data berhasil diperiksa.')
   return {blocks:(b.data??[]).map(rowToBlock),tasks:(t.data??[]).map(rowToTask),sessions:(s.data??[]).map(rowToSession),projects:(pj.data??[]).map(rowToProject),routines:(rt.data??[]).map(rowToRoutine)}},
  /** User-initiated import of the local backup. Parent rows first; dangling links are dropped. Idempotent by id. */

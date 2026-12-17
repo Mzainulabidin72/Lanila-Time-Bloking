@@ -5,10 +5,11 @@ import {useStore} from '../stores/useStore'
 import type {Task} from '../stores/useStore'
 import {useAuth} from '../lib/auth'
 import {todayStr} from '../lib/time'
-import {DEFAULT_FILTERS,Filters,GroupMode,SortKey,StatusFilter,applyFilters,emptyInfo,groupTasks,metrics,scheduleInfo,sortTasks} from '../lib/tasks'
+import {DEFAULT_FILTERS,Filters,GroupMode,SortKey,StatusFilter,applyFilters,emptyInfo,groupTasks,scheduleInfo,sortTasks} from '../lib/tasks'
 import {PRIORITY_LABEL} from '../lib/categories'
 import {Button,EmptyState,Field,Modal} from '../components/ui'
 import {useToast} from '../components/Toast'
+import type {DataLoadError} from '../lib/supabaseErrors'
 import TaskForm,{TaskDraft} from '../components/tasks/TaskForm'
 import TaskRow,{QuickField} from '../components/tasks/TaskRow'
 import TaskBoard,{COLS,ColKey} from '../components/tasks/TaskBoard'
@@ -18,8 +19,20 @@ type View='list'|'board'
 const VK='lanila-tasks-view' // lightweight UI preference only
 const readView=():View=>{try{return localStorage.getItem(VK)==='board'?'board':'list'}catch{return 'list'}}
 const STATUS_LABEL:Record<StatusFilter,string>={active:'Aktif',all:'Semua status',open:'Belum dimulai',doing:'Sedang dikerjakan',done:'Selesai',overdue:'Terlambat',today:'Jatuh tempo hari ini'}
+const LOAD_ERROR_COPY:Record<DataLoadError['kind'],{title:string;text:string}>={
+ network:{title:'Koneksi Server Bermasalah',text:'Kami belum dapat mengambil data tugas dari server. Periksa koneksi internet dan coba kembali.'},
+ permission:{title:'Akses Data Tidak Tersedia',text:'Sesi atau izin akses akun perlu diperiksa. Coba muat ulang data atau masuk kembali.'},
+ authentication:{title:'Akses Data Tidak Tersedia',text:'Sesi atau izin akses akun perlu diperiksa. Masuk kembali untuk melanjutkan.'},
+ invalid_credentials:{title:'Konfigurasi Server Bermasalah',text:'Aplikasi tidak dapat mengautentikasi permintaan ke server. Hubungi administrator aplikasi.'},
+ missing_table:{title:'Data Tugas Belum Tersedia',text:'Struktur database belum sesuai dengan versi aplikasi. Hubungi administrator aplikasi.'},
+ missing_column:{title:'Data Tugas Belum Tersedia',text:'Struktur database belum sesuai dengan versi aplikasi. Hubungi administrator aplikasi.'},
+ relationship:{title:'Data Tugas Belum Tersedia',text:'Relasi data server belum sesuai dengan versi aplikasi. Hubungi administrator aplikasi.'},
+ configuration:{title:'Konfigurasi Server Bermasalah',text:'Aplikasi belum terhubung ke server. Hubungi administrator aplikasi.'},
+ query:{title:'Tugas Tidak Dapat Dimuat',text:'Terjadi kendala saat mengambil data tugas. Coba kembali beberapa saat lagi.'},
+ unexpected:{title:'Tugas Tidak Dapat Dimuat',text:'Terjadi kendala saat mengambil data tugas. Coba kembali beberapa saat lagi.'},
+}
 export default function Tasks(){
- const {tasks,blocks,projects,addTask,setTask,delTask}=useStore();const {dataError,retrySync}=useAuth();const toast=useToast();const today=todayStr()
+ const {tasks,blocks,projects,addTask,setTask,delTask}=useStore();const {dataError,retrySync,signOut}=useAuth();const toast=useToast();const today=todayStr()
  const [view,setViewState]=useState<View>(readView)
  const defStatus:StatusFilter=view==='board'?'all':'active'
  const [f,setF]=useState<Filters>(()=>({...DEFAULT_FILTERS,status:readView()==='board'?'all':'active'}))
@@ -27,7 +40,7 @@ export default function Tasks(){
  const [quick,setQuick]=useState('');const [quickPriority,setQuickPriority]=useState<Task['priority']>('mid');const [quickDue,setQuickDue]=useState('');const [qerr,setQerr]=useState<string|null>(null);const lastAdd=useRef<{t:string;at:number}|null>(null);const auto=useRef(readView()==='board')
  const [draft,setDraft]=useState<TaskDraft|null>(null);const [formOpen,setFormOpen]=useState(false);const [detail,setDetail]=useState<string|null>(null);const [sched,setSched]=useState<Task|null>(null);const [del,setDel]=useState<Task|null>(null)
  const [qe,setQe]=useState<{t:Task;field:QuickField}|null>(null);const [qv,setQv]=useState('')
- const m=metrics(tasks,today),list=sortTasks(applyFilters(tasks,f,today),sort),groups=groupTasks(list,group,today),empty=emptyInfo(f,tasks.length),si=scheduleInfo(blocks,Date.now())
+ const list=sortTasks(applyFilters(tasks,f,today),sort),groups=groupTasks(list,group,today),empty=emptyInfo(f,tasks.length),si=scheduleInfo(blocks,Date.now())
  const sel=<K extends keyof Filters>(k:K,v:Filters[K])=>setF(x=>({...x,[k]:v}))
  const setStatus=(s:StatusFilter)=>{auto.current=false;setCardSel(null);sel('status',s)}
  const changeView=(v:View)=>{if(v===view)return;try{localStorage.setItem(VK,v)}catch{/* ignore */}
@@ -53,15 +66,26 @@ export default function Tasks(){
  const saveQuick=(e:React.FormEvent)=>{e.preventDefault();if(!qe)return
   if(qe.field==='priority')setTask(qe.t.id,{priority:qv as Task['priority']});if(qe.field==='due')setTask(qe.t.id,{due:qv||undefined});if(qe.field==='project')setTask(qe.t.id,{projectId:qv||undefined})
   toast('Tugas diperbarui');setQe(null)}
- const cards=[['active','Total Tugas Aktif',m.active,ListChecks,'text-accent','belum selesai'],['today','Jatuh Tempo Hari Ini',m.dueToday,CalendarClock,'text-amber-600 dark:text-amber-300','tenggat hari ini'],['overdue','Tugas Terlambat',m.overdue,AlertCircle,'text-red-600 dark:text-red-400','melewati tenggat'],['done','Tugas Selesai',m.done,CheckCircle2,'text-emerald-600 dark:text-emerald-400','total selesai']] as const
+ const cards=[['all','Total Tugas',tasks.length,ListChecks,'text-accent','semua pekerjaan tercatat'],['open','Belum Dikerjakan',tasks.filter(t=>t.status==='inbox'||t.status==='todo').length,ClipboardList,'text-amber-600 dark:text-amber-300','siap untuk dimulai'],['doing','Sedang Dikerjakan',tasks.filter(t=>t.status==='doing').length,CalendarClock,'text-accent','sedang dalam proses'],['done','Tugas Selesai',tasks.filter(t=>t.status==='done').length,CheckCircle2,'text-emerald-600 dark:text-emerald-400','berhasil diselesaikan']] as const
  const clickCard=(k:StatusFilter)=>{if(cardSel===k&&f.status===k){setStatus(defStatus)}else{auto.current=false;setCardSel(k);sel('status',k)}}
  const emptyAction=empty.kind==='none'?<div className="flex flex-col items-center gap-2"><ClipboardList size={28} className="text-accent" aria-hidden/><Button onClick={openNew}>Buat Tugas Pertama</Button></div>
   :empty.kind==='search'?<Button variant="ghost" onClick={()=>sel('q','')}>Hapus Pencarian</Button>
   :empty.kind==='filter'?<Button variant="ghost" onClick={resetAll}>Reset Filter</Button>
   :f.status==='done'?<Button variant="ghost" onClick={()=>setStatus(defStatus)}>Lihat Tugas Aktif</Button>:<Button variant="ghost" onClick={openNew}>Tambah Tugas</Button>
+ const errorCopy=dataError?LOAD_ERROR_COPY[dataError.kind]:null
+ if(dataError&&tasks.length===0)return <main className="page-enter mx-auto flex min-h-[55vh] max-w-3xl flex-col justify-center gap-5">
+  <div><h1 className="text-2xl font-bold">Tugas Saya</h1><p className="mt-1 text-sm text-muted">Kelola pekerjaan, atur prioritas, dan selesaikan target harianmu.</p></div>
+  <section role="alert" className="card flex flex-col items-center gap-3 text-center">
+   <span className="rounded-2xl bg-amber-500/10 p-3 text-amber-700 dark:text-amber-300"><AlertCircle size={24}/></span>
+   <h2 className="text-lg font-semibold">{errorCopy?.title}</h2><p className="max-w-md text-sm text-muted">{errorCopy?.text}</p>
+   <div className="flex flex-wrap justify-center gap-2"><Button className="inline-flex items-center gap-2" onClick={()=>void retrySync()}><RefreshCw size={15}/>Coba Lagi</Button>
+    {(dataError.kind==='permission'||dataError.kind==='authentication')&&<Button variant="ghost" onClick={()=>void signOut()}>Keluar dan Masuk Kembali</Button>}</div>
+   {dataError.table&&<p className="text-xs text-muted">Sumber data: {dataError.table}</p>}
+  </section>
+ </main>
  return <div className="page-enter mx-auto max-w-6xl space-y-5">
-  {dataError&&<div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"><span>Belum dapat memuat data terbaru. Tugas yang tersimpan di perangkat tetap tersedia. {dataError}</span><Button variant="ghost" className="inline-flex items-center gap-1" onClick={()=>void retrySync()}><RefreshCw size={14}/>Coba lagi</Button></div>}
-  <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-bold">Tugas Saya</h1><p className="text-sm text-muted">Kelola prioritas dan selesaikan pekerjaan dengan lebih terarah.</p></div>
+  {dataError&&<div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"><span>{errorCopy?.title}: {errorCopy?.text} Menampilkan data yang tersimpan di perangkat.</span><Button variant="ghost" className="inline-flex items-center gap-1" onClick={()=>void retrySync()}><RefreshCw size={14}/>Coba lagi</Button></div>}
+  <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-2xl font-bold">Tugas Saya</h1><p className="text-sm text-muted">Kelola pekerjaan, atur prioritas, dan selesaikan target harianmu.</p></div>
    <Button className="inline-flex items-center gap-1" onClick={openNew}><Plus size={16}/>Tambah Tugas</Button></div>
   <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{cards.map(([k,l,v,I,tone,s],i)=>{const on=cardSel===k&&f.status===k
    return <button key={k} type="button" aria-pressed={on} onClick={()=>clickCard(k)} style={{animationDelay:`${i*65}ms`}} className={`card stagger-enter flex items-start gap-3 !p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 ${on?'ring-2 ring-accent':''}`}>
@@ -86,7 +110,7 @@ export default function Tasks(){
   {(chips.length>0||f.q)&&<div className="flex flex-wrap items-center gap-2" aria-label="Filter aktif">{chips.map(c=><span key={c.label} className="inline-flex items-center gap-1 rounded-full bg-brand-violet/10 px-2 py-1 text-xs text-accent">{c.label}<button type="button" aria-label={`Hapus filter ${c.label}`} onClick={c.clear} className="rounded-full hover:bg-brand-violet/20 focus-visible:outline focus-visible:outline-2"><X size={12}/></button></span>)}
    <button type="button" className="text-xs text-accent underline" onClick={resetAll}>Reset Filter</button></div>}
   <p className="text-xs text-muted" aria-live="polite">Menampilkan {list.length} dari {tasks.length} tugas</p>
-  {list.length===0?<EmptyState title={empty.kind==='none'?'Belum Ada Tugas':empty.title} text={empty.kind==='none'?'Mulai tambahkan tugas dan atur prioritas pekerjaanmu.':empty.text} action={emptyAction}/>
+  {list.length===0?<EmptyState title={empty.kind==='none'?'Belum Ada Tugas':empty.title} text={empty.kind==='none'?'Belum ada pekerjaan yang tercatat. Tambahkan tugas pertamamu untuk mulai mengatur produktivitas.':empty.text} action={emptyAction}/>
   :view==='board'?<TaskBoard tasks={list} today={today} projects={projects} sched={si} onMove={move} onOpen={t=>setDetail(t.id)} onSchedule={setSched} onEdit={edit} onDelete={setDel} onToggle={toggle}/>
   :groups.map(g=><section key={g.key} aria-label={g.label||'Daftar tugas'}>{g.label&&<h2 className="mb-1 mt-3 text-sm font-semibold">{g.label} <span className="font-normal text-muted">({g.items.length})</span></h2>}
    <ul className="space-y-2">{g.items.map(t=><TaskRow key={t.id} task={t} project={projects.find(p=>p.id===t.projectId)} sched={si.get(t.id)} today={today} onToggle={()=>toggle(t)} onOpen={()=>setDetail(t.id)} onSchedule={()=>setSched(t)} onEdit={()=>edit(t)} onDup={()=>dup(t)} onDelete={()=>setDel(t)} onStatus={s=>{setTask(t.id,{status:s});toast(s==='doing'?'Tugas sedang dikerjakan':'Dikembalikan ke Belum dimulai')}} onQuick={fl=>openQuick(t,fl)}/>)}</ul></section>)}

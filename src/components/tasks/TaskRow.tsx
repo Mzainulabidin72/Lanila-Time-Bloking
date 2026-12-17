@@ -27,9 +27,10 @@ export default function TaskRow({task:t,today,project,sched,onToggle,onOpen,onSc
  return <li className="card flex items-start gap-3 !p-3">
   <input type="checkbox" className="mt-1 h-5 w-5 shrink-0" aria-label={done?`Buka kembali: ${t.title}`:`Selesai: ${t.title}`} checked={done} onChange={onToggle}/>
   <div className="min-w-0 flex-1"><button type="button" onClick={onOpen} className={`block max-w-full truncate text-left text-sm font-medium hover:underline focus-visible:outline focus-visible:outline-2 ${done?'line-through opacity-60':''}`}>{t.title}</button>
+   {t.description&&<p className="mt-1 line-clamp-2 text-xs text-muted">{t.description}</p>}
    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
     <Badge tone={prTone(t.priority)}>Prioritas {PRIORITY_LABEL[t.priority]}</Badge>
-    {t.status==='doing'&&<Badge tone="violet">Sedang dikerjakan</Badge>}{done&&<Badge tone="green">Selesai</Badge>}
+    {t.status==='todo'||t.status==='inbox'?<Badge>Belum dimulai</Badge>:null}{t.status==='doing'&&<Badge tone="violet">Sedang dikerjakan</Badge>}{done&&<Badge tone="green">Selesai</Badge>}
     {d&&<span className={`inline-flex items-center gap-1 ${od?'font-medium text-red-600 dark:text-red-400':dt?'font-medium text-amber-700 dark:text-amber-300':''}`}>{od&&<AlertCircle size={12}/>}{od?`Terlambat · ${d}`:dt?'Hari ini':d}</span>}
     <span className="inline-flex items-center gap-1"><Clock size={12}/>{t.est} mnt</span>
     {project&&<Link to="/proyek" className="inline-flex items-center gap-1 hover:underline"><span className="h-2 w-2 rounded-full" style={{background:project.color}} aria-hidden/>{project.name}</Link>}
