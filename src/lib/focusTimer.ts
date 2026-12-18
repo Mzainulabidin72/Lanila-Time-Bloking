@@ -1,7 +1,7 @@
 export type SessionType='focus'|'short_break'|'long_break'
 export type SessionStatus='completed'|'interrupted'
-export interface FocusSettings{focusMin:number;shortMin:number;longMin:number;goalMin:number;longEvery:number;sound:boolean}
-export const DEFAULT_SETTINGS:FocusSettings={focusMin:25,shortMin:5,longMin:15,goalMin:120,longEvery:4,sound:false}
+export interface FocusSettings{focusMin:number;shortMin:number;longMin:number;goalMin:number;longEvery:number;sound:boolean;browserNotifications:boolean;autoStartBreaks:boolean;autoStartFocus:boolean}
+export const DEFAULT_SETTINGS:FocusSettings={focusMin:25,shortMin:5,longMin:15,goalMin:120,longEvery:4,sound:false,browserNotifications:false,autoStartBreaks:false,autoStartFocus:false}
 /** Interrupted sessions shorter than this are NOT recorded (documented rule). */
 export const MIN_RECORD_SEC=60
 export interface Active{id:string;type:SessionType;taskId?:string;projectId?:string;objective?:string;plannedMs:number;startedAt:number;endsAt:number|null;pausedLeftMs:number|null}
@@ -9,6 +9,8 @@ export interface FocusSession{id:string;type:SessionType;status:SessionStatus;ta
 export interface FocusState{active:Active|null;summary:FocusSession|null;sessions:FocusSession[];settings:FocusSettings}
 export const TYPE_LABEL:Record<SessionType,string>={focus:'Fokus',short_break:'Istirahat Singkat',long_break:'Istirahat Panjang'}
 export const minutesFor=(t:SessionType,s:FocusSettings)=>t==='focus'?s.focusMin:t==='short_break'?s.shortMin:s.longMin
+export const nextSessionType=(completedType:SessionType,completedFocusCount:number,longEvery:number):SessionType=>
+ completedType==='focus'?(completedFocusCount%longEvery===0?'long_break':'short_break'):'focus'
 /** Remaining time is ALWAYS derived from timestamps (or the stored paused remainder), never from a tick counter. */
 export const remainingMs=(a:Active,now:number)=>a.endsAt!=null?Math.max(0,a.endsAt-now):Math.max(0,a.pausedLeftMs??a.plannedMs)
 export function startActive(o:{type:SessionType;taskId?:string;projectId?:string;objective?:string},s:FocusSettings,now:number,id=crypto.randomUUID()):Active{
@@ -34,6 +36,21 @@ export function sanitizeActive(a:any):Active|null{
  return {id:a.id,type:a.type,taskId:a.taskId||undefined,projectId:a.projectId||undefined,objective:a.objective||undefined,plannedMs:a.plannedMs,startedAt:a.startedAt,endsAt:run?a.endsAt:null,pausedLeftMs:paused?a.pausedLeftMs:null}}
 export const legacySession=(x:{id?:string;at:number;minutes:number},i:number):FocusSession=>({id:x.id??`legacy-${i}`,type:'focus',status:'completed',plannedSec:x.minutes*60,actualSec:x.minutes*60,startedAt:x.at-x.minutes*60000,endedAt:x.at})
 export const dayKey=(ms:number)=>{const d=new Date(ms);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
+export type FocusHistoryRange='today'|'week'|'month'|'all'
+export function filterFocusSessions(ss:FocusSession[],range:FocusHistoryRange,now:number){
+ if(range==='all')return ss
+ const end=new Date(now);end.setHours(23,59,59,999)
+ const start=new Date(now);start.setHours(0,0,0,0)
+ if(range==='week'){const monday=(start.getDay()+6)%7;start.setDate(start.getDate()-monday)}
+ if(range==='month')start.setDate(1)
+ return ss.filter(s=>s.startedAt>=start.getTime()&&s.startedAt<=end.getTime())
+}
+export function focusWeek(sessions:FocusSession[],now:number){
+ const monday=new Date(now);monday.setHours(0,0,0,0);monday.setDate(monday.getDate()-(monday.getDay()+6)%7)
+ return Array.from({length:7},(_,i)=>{const date=new Date(monday);date.setDate(monday.getDate()+i);const key=dayKey(date.getTime())
+  const rows=sessions.filter(s=>s.type==='focus'&&dayKey(s.endedAt)===key)
+  return {date:key,label:new Intl.DateTimeFormat('id-ID',{weekday:'short'}).format(date),focusSec:rows.reduce((total,row)=>total+row.actualSec,0),completed:rows.filter(row=>row.status==='completed').length}})
+}
 /** Actual time of focus sessions ended today (completed + interrupted >=1 min). Breaks are excluded. */
 export const todayFocusSec=(ss:FocusSession[],now:number)=>ss.filter(s=>s.type==='focus'&&dayKey(s.endedAt)===dayKey(now)).reduce((a,s)=>a+s.actualSec,0)
 export const completedFocusToday=(ss:FocusSession[],now:number)=>ss.filter(s=>s.type==='focus'&&s.status==='completed'&&dayKey(s.endedAt)===dayKey(now)).length

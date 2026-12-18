@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest'
-import {DEFAULT_SETTINGS,startActive,remainingMs,finishSession,completeIfDue,endEarly,sanitizeActive,todayFocusSec,completedFocusToday,streakDays,dayKey,FocusState,FocusSession} from '../src/lib/focusTimer'
+import {DEFAULT_SETTINGS,startActive,remainingMs,finishSession,completeIfDue,endEarly,sanitizeActive,todayFocusSec,completedFocusToday,streakDays,dayKey,FocusState,FocusSession,nextSessionType,filterFocusSessions,focusWeek} from '../src/lib/focusTimer'
 import {sessionToRow,rowToSession} from '../src/repositories/mappers'
 const T0=new Date(2026,9,14,9,0,0).getTime()
 const SESSION_ID='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -24,6 +24,15 @@ describe('statistics',()=>{
  const now=T0+3600000
  it('today totals count actual focus time only (no breaks)',()=>{const ss=[S('a',T0),S('b',T0+1000,{status:'interrupted',actualSec:600}),S('c',T0+2000,{type:'short_break',actualSec:300}),S('old',T0-86400000)];expect(todayFocusSec(ss,now)).toBe(2100);expect(completedFocusToday(ss,now)).toBe(1)})
  it('streak counts consecutive days and ignores interrupted sessions',()=>{const d=86400000;expect(streakDays([S('a',T0),S('b',T0-d),S('c',T0-2*d)],now)).toBe(3);expect(streakDays([S('b',T0-d)],now)).toBe(1);expect(streakDays([S('b',T0-2*d)],now)).toBe(0);expect(streakDays([S('a',T0,{status:'interrupted'})],now)).toBe(0);expect(dayKey(T0)).toBe('2026-10-14')})
+ it('chooses the next Pomodoro mode from completed focus sessions',()=>{expect(nextSessionType('focus',1,4)).toBe('short_break');expect(nextSessionType('focus',4,4)).toBe('long_break');expect(nextSessionType('long_break',4,4)).toBe('focus')})
+ it('filters session history by local calendar range and aggregates the current week',()=>{
+  const monday=new Date(2026,9,12,9).getTime(),wednesday=new Date(2026,9,14,9).getTime(),nextMonday=new Date(2026,9,19,9).getTime()
+  const sessions=[S('mon',monday),S('wed',wednesday,{actualSec:900}),S('next',nextMonday)]
+  const weekRows=filterFocusSessions(sessions,'week',wednesday)
+  expect(weekRows.map(row=>row.id)).toEqual(['mon','wed'])
+  expect(filterFocusSessions(sessions,'today',wednesday).map(row=>row.id)).toEqual(['wed'])
+  expect(focusWeek(sessions,wednesday).reduce((total,day)=>total+day.focusSec,0)).toBe(2400)
+ })
 })
 describe('session mapping',()=>{it('round-trips and is DB-valid',()=>{const s=S('11111111-1111-1111-1111-111111111111',T0,{taskId:'t1'});const r=sessionToRow(s);expect(r.minutes).toBeGreaterThan(0);expect('user_id' in r).toBe(false);expect(rowToSession(r)).toEqual(s)})
  it('legacy rows without new columns map safely',()=>{const s=rowToSession({id:'x',minutes:25,ended_at:new Date(T0).toISOString()});expect(s.type).toBe('focus');expect(s.status).toBe('completed');expect(s.actualSec).toBe(1500)})})
