@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react'
+import {useEffect,useRef,useState} from 'react'
 import {AlertTriangle,ArrowDown,ArrowUp,Plus,X} from 'lucide-react'
 import {useStore} from '../../stores/useStore'
 import {Routine,RoutineBlock,ROUTINE_CATEGORIES,ROUTINE_COLOR,WEEKDAYS,overlapPairs,validateRoutine} from '../../lib/routines'
@@ -9,19 +9,27 @@ import {Button,Field,Modal} from '../ui'
 import {useToast} from '../Toast'
 const newRow=(after?:string):RoutineBlock=>{const s=after??'09:00';return {id:crypto.randomUUID(),title:'',start:s,end:fmt(Math.min(toMin(s)+60,1439)),category:CATS[0]}}
 export default function RoutineForm({open,routine,onClose}:{open:boolean;routine:Routine|null;onClose:()=>void}){
- const {projects,addRoutine,updateRoutine}=useStore();const toast=useToast()
+ const {projects,tasks,addRoutine,updateRoutine}=useStore();const toast=useToast()
+ const root=useRef<HTMLDivElement>(null),closing=useRef(false),saving=useRef(false)
  const [name,setName]=useState('');const [desc,setDesc]=useState('');const [cat,setCat]=useState('');const [color,setColor]=useState(ROUTINE_COLOR);const [days,setDays]=useState<number[]>([]);const [sd,setSd]=useState('');const [ed,setEd]=useState('');const [active,setActive]=useState(true)
  const [rows,setRows]=useState<RoutineBlock[]>([]);const [err,setErr]=useState<string|null>(null);const [busy,setBusy]=useState(false)
- useEffect(()=>{if(open){setName(routine?.name??'');setDesc(routine?.description??'');setCat(routine?.category??'');setColor(routine?.color??ROUTINE_COLOR);setDays(routine?.weekdays??[]);setSd(routine?.startDate??'');setEd(routine?.endDate??'');setActive(routine?.active!==false);setRows(routine?.blocks.map(b=>({...b}))??[newRow()]);setErr(null);setBusy(false)}},[open,routine])
+ useEffect(()=>{if(open){setName(routine?.name??'');setDesc(routine?.description??'');setCat(routine?.category??'');setColor(routine?.color??ROUTINE_COLOR);setDays(routine?.weekdays??[]);setSd(routine?.startDate??'');setEd(routine?.endDate??'');setActive(routine?.active!==false);setRows(routine?.blocks.map(b=>({...b}))??[newRow()]);setErr(null);setBusy(false);closing.current=false;saving.current=false}},[open,routine])
+ const closeForm=()=>{if(closing.current)return;closing.current=true
+  void (async()=>{const dialog=root.current?.querySelector('dialog')
+   if(dialog?.open&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){try{const {gsap}=await import('gsap');await gsap.to(dialog,{opacity:0,y:8,scale:.98,duration:.16,ease:'power2.in'}).then();gsap.set(dialog,{clearProps:'all'})}catch(error){console.error('[routines] Animasi penutupan dialog gagal.',error)}}
+   onClose()
+  })()}
  const upd=(id:string,p:Partial<RoutineBlock>)=>setRows(rs=>rs.map(r=>r.id===id?{...r,...p}:r))
  const move=(i:number,d:number)=>setRows(rs=>{const j=i+d;if(j<0||j>=rs.length)return rs;const c=[...rs];[c[i],c[j]]=[c[j],c[i]];return c})
  const pairs=overlapPairs(rows)
- const submit=(e:React.FormEvent)=>{e.preventDefault();const v=validateRoutine({name,blocks:rows,startDate:sd,endDate:ed});if(v){setErr(v);return};setBusy(true)
+ const submit=async(e:React.FormEvent)=>{e.preventDefault();const v=validateRoutine({name,blocks:rows,startDate:sd,endDate:ed});if(v){setErr(v);return}if(saving.current)return;saving.current=true;setBusy(true)
   const base={name:name.trim(),description:desc.trim()||undefined,category:cat||undefined,color,active,weekdays:days,startDate:sd||undefined,endDate:ed||undefined,
-   blocks:rows.map(r=>({...r,title:r.title.trim(),description:r.description?.trim()||undefined,projectId:r.projectId||undefined}))}
-  try{if(routine)updateRoutine({...routine,...base});else addRoutine({id:crypto.randomUUID(),...base});toast(routine?'Rutinitas diperbarui':'Rutinitas dibuat');onClose()}
-  catch{setErr('Gagal menyimpan. Isianmu masih ada, coba lagi.');setBusy(false)}}
- return <Modal open={open} onClose={onClose} title={routine?'Ubah rutinitas':'Rutinitas baru'}>{open&&<form onSubmit={submit} className="space-y-4" noValidate>
+   blocks:rows.map(r=>({...r,title:r.title.trim(),description:r.description?.trim()||undefined,projectId:r.projectId||undefined,taskId:r.taskId||undefined}))}
+  try{const result=routine?await updateRoutine({...routine,...base}):await addRoutine({id:crypto.randomUUID(),...base})
+   toast(`${routine?'Rutinitas diperbarui':'Rutinitas dibuat'}${result==='queued'?' Disimpan lokal menunggu sinkronisasi.':result==='local'?' Disimpan di perangkat ini.':''}`)
+   closeForm()
+  }catch{toast('Rutinitas tidak dapat disimpan ke penyimpanan. Isianmu masih ada, coba lagi.','err');saving.current=false;setBusy(false)}}
+ return <div ref={root}><Modal open={open} onClose={closeForm} title={routine?'Ubah rutinitas':'Rutinitas baru'}>{open&&<form onSubmit={submit} className="space-y-4" noValidate>
   <fieldset className="grid gap-3 sm:grid-cols-2"><legend className="mb-1 text-sm font-semibold">Informasi dasar</legend>
    <div className="sm:col-span-2"><Field label="Nama rutinitas" id="r-name"><input id="r-name" autoFocus className="inp" value={name} onChange={e=>setName(e.target.value)}/></Field></div>
    <div className="sm:col-span-2"><Field label="Deskripsi (opsional)" id="r-desc"><input id="r-desc" className="inp" value={desc} onChange={e=>setDesc(e.target.value)}/></Field></div>
@@ -43,10 +51,13 @@ export default function RoutineForm({open,routine,onClose}:{open:boolean;routine
      <div><label className="text-xs text-muted" htmlFor={`re${r.id}`}>Selesai</label><input id={`re${r.id}`} type="time" className="inp" value={r.end} onChange={e=>upd(r.id,{end:e.target.value})}/></div>
      <div><label className="text-xs text-muted" htmlFor={`rd${r.id}`}>Durasi (mnt)</label><input id={`rd${r.id}`} type="number" min={5} step={5} className="inp" value={dur>0?dur:''} onChange={e=>{const v=Number(e.target.value);if(v>0)upd(r.id,{end:fmt(Math.min(toMin(r.start)+v,1439))})}}/></div>
      <div><label className="text-xs text-muted" htmlFor={`rc${r.id}`}>Kategori blok</label><select id={`rc${r.id}`} className="inp" value={r.category} onChange={e=>upd(r.id,{category:e.target.value})}>{CATS.map(c=><option key={c}>{c}</option>)}</select></div></div>
-    <div className="grid gap-2 sm:grid-cols-2"><div><label className="sr-only" htmlFor={`rx${r.id}`}>Deskripsi aktivitas {i+1}</label><input id={`rx${r.id}`} placeholder="Deskripsi (opsional)" className="inp" value={r.description??''} onChange={e=>upd(r.id,{description:e.target.value})}/></div>
-     <div><label className="sr-only" htmlFor={`rp${r.id}`}>Proyek aktivitas {i+1}</label><select id={`rp${r.id}`} className="inp" value={r.projectId??''} onChange={e=>upd(r.id,{projectId:e.target.value||undefined})}><option value="">Tanpa proyek</option>{projects.filter(p=>p.status!=='archived'||p.id===r.projectId).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></div></div></li>})}</ul>
+    <div className="grid gap-2 sm:grid-cols-2">
+     <div><label className="sr-only" htmlFor={`rx${r.id}`}>Deskripsi aktivitas {i+1}</label><input id={`rx${r.id}`} placeholder="Deskripsi (opsional)" className="inp" value={r.description??''} onChange={e=>upd(r.id,{description:e.target.value})}/></div>
+     <div className="grid gap-2 sm:grid-cols-2"><div><label className="sr-only" htmlFor={`rp${r.id}`}>Proyek aktivitas {i+1}</label><select id={`rp${r.id}`} className="inp" value={r.projectId??''} onChange={e=>upd(r.id,{projectId:e.target.value||undefined})}><option value="">Tanpa proyek</option>{projects.filter(p=>p.status!=='archived'||p.id===r.projectId).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
+      <div><label className="sr-only" htmlFor={`rtask${r.id}`}>Tugas aktivitas {i+1}</label><select id={`rtask${r.id}`} className="inp" value={r.taskId??''} onChange={e=>upd(r.id,{taskId:e.target.value||undefined})}><option value="">Tanpa tugas</option>{tasks.filter(t=>t.status!=='done'||t.id===r.taskId).map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select></div></div>
+    </div></li>})}</ul>
    {pairs.length>0&&<div role="status" className="mt-2 rounded-xl border border-amber-500 bg-amber-500/10 p-2 text-xs"><p className="flex items-center gap-1 font-medium"><AlertTriangle size={12}/>Waktu tumpang tindih</p><ul className="list-disc pl-5">{pairs.map(([a,b])=><li key={`${a}-${b}`}>Aktivitas {a+1} ({rows[a].title||'tanpa nama'}) dan {b+1} ({rows[b].title||'tanpa nama'})</li>)}</ul><p className="text-muted">Boleh disimpan, tetapi saat diterapkan blok-blok ini akan bentrok satu sama lain.</p></div>}
    <div className="mt-2 flex flex-wrap gap-2"><Button type="button" variant="ghost" className="inline-flex items-center gap-1 !py-1.5 text-xs" onClick={()=>setRows(rs=>[...rs,newRow(rs.length?rs[rs.length-1].end:undefined)])}><Plus size={12}/>Tambah aktivitas</Button>
     <Button type="button" variant="ghost" className="!py-1.5 text-xs" onClick={()=>setRows(rs=>[...rs].sort((a,b)=>a.start.localeCompare(b.start)))}>Urutkan berdasarkan waktu</Button></div></fieldset>
   {err&&<p role="alert" className="text-sm text-red-600 dark:text-red-400">{err}</p>}
-  <div className="flex gap-2"><Button disabled={busy}>{busy?'Menyimpan…':routine?'Simpan perubahan':'Simpan rutinitas'}</Button><Button type="button" variant="ghost" onClick={onClose}>Batal</Button></div></form>}</Modal>}
+  <div className="flex gap-2"><Button disabled={busy}>{busy?'Menyimpan…':routine?'Simpan perubahan':'Simpan rutinitas'}</Button><Button type="button" variant="ghost" disabled={busy} onClick={closeForm}>Batal</Button></div></form>}</Modal></div>}

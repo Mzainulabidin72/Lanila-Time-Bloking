@@ -5,6 +5,7 @@ import type {Block} from '../lib/time'
 import {remote} from '../repositories/remote'
 import type {Project} from '../lib/projects'
 import type {Routine} from '../lib/routines'
+import type {MutationResult} from '../repositories/remote'
 import {FocusState,SessionType,FocusSession,DEFAULT_SETTINGS,FocusSettings,startActive,remainingMs,completeIfDue,endEarly,sanitizeActive,legacySession} from '../lib/focusTimer'
 export interface Task{id:string;title:string;status:'inbox'|'todo'|'doing'|'done';priority:'low'|'mid'|'high';est:number;due?:string;description?:string;notes?:string;createdAt?:number;projectId?:string;startDate?:string}
 export interface Prefs{startHour:number;endHour:number}
@@ -12,7 +13,7 @@ export type Focus=FocusState
 const idb:StateStorage={getItem:async k=>(await get(k))??null,setItem:(k,v)=>set(k,v),removeItem:k=>del(k)}
 const F0:Focus={active:null,summary:null,sessions:[],settings:DEFAULT_SETTINGS}
 interface S{blocks:Block[];tasks:Task[];focus:Focus;prefs:Prefs;projects:Project[];routines:Routine[]
- setPrefs:(p:Prefs)=>void;setData:(d:{blocks:Block[];tasks:Task[];sessions?:FocusSession[];projects?:Project[];routines?:Routine[]})=>void;clearAll:()=>void;addProject:(p:Project)=>Promise<'synced'|'queued'|'local'>;updateProject:(p:Project)=>Promise<'synced'|'queued'|'local'>;delProject:(id:string)=>Promise<'synced'|'queued'|'local'>;addRoutine:(r:Routine)=>void;updateRoutine:(r:Routine)=>void;delRoutine:(id:string)=>void
+ setPrefs:(p:Prefs)=>void;setData:(d:{blocks:Block[];tasks:Task[];sessions?:FocusSession[];projects?:Project[];routines?:Routine[]})=>void;clearAll:()=>void;addProject:(p:Project)=>Promise<'synced'|'queued'|'local'>;updateProject:(p:Project)=>Promise<'synced'|'queued'|'local'>;delProject:(id:string)=>Promise<'synced'|'queued'|'local'>;addRoutine:(r:Routine)=>Promise<MutationResult>;updateRoutine:(r:Routine)=>Promise<MutationResult>;delRoutine:(id:string)=>Promise<MutationResult>
  addBlock:(b:Block)=>void;updateBlock:(b:Block)=>void;delBlock:(id:string)=>void;toggleBlock:(id:string)=>void
  addTask:(t:Task)=>void;setTask:(id:string,p:Partial<Task>)=>void;delTask:(id:string)=>void
  startSession:(o:{type:SessionType;taskId?:string;projectId?:string;objective?:string})=>void;pauseFocus:()=>void;resumeFocus:()=>void;resetFocus:()=>void
@@ -24,10 +25,12 @@ export const useStore=create<S>()(persist((s,g)=>({
  updateProject:async p=>{s(st=>({projects:st.projects.map(x=>x.id===p.id?p:x)}));return remote.upsertProject(p)},
  delProject:async id=>{ // policy: tasks and blocks are KEPT and only unlinked (DB: on delete set null)
   s(st=>({projects:st.projects.filter(x=>x.id!==id),tasks:st.tasks.map(t=>t.projectId===id?{...t,projectId:undefined}:t),blocks:st.blocks.map(b=>b.projectId===id?{...b,projectId:undefined}:b)}));return remote.deleteProject(id)},
- addRoutine:r=>{s(st=>({routines:st.routines.some(x=>x.id===r.id)?st.routines.map(x=>x.id===r.id?r:x):[...st.routines,r]}));remote.upsertRoutine(r)},
- updateRoutine:r=>{s(st=>({routines:st.routines.map(x=>x.id===r.id?r:x)}));remote.upsertRoutine(r)},
- delRoutine:id=>{ // applied blocks are KEPT and only unlinked from the routine (DB: on delete set null)
-  s(st=>({routines:st.routines.filter(x=>x.id!==id),blocks:st.blocks.map(b=>b.routineId===id?{...b,routineId:undefined,routineBlockId:undefined}:b)}));remote.deleteRoutine(id)},
+ addRoutine:async r=>{const previous=g().routines.find(x=>x.id===r.id);s(st=>({routines:previous?st.routines.map(x=>x.id===r.id?r:x):[...st.routines,r]}));try{return await remote.upsertRoutine(r)}catch(error){s(st=>({routines:previous?st.routines.map(x=>x.id===r.id?previous:x):st.routines.filter(x=>x.id!==r.id)}));throw error}},
+ updateRoutine:async r=>{const previous=g().routines.find(x=>x.id===r.id);s(st=>({routines:st.routines.map(x=>x.id===r.id?r:x)}));try{return await remote.upsertRoutine(r)}catch(error){if(previous)s(st=>({routines:st.routines.map(x=>x.id===r.id?previous:x)}));throw error}},
+ delRoutine:async id=>{ // applied blocks are KEPT and only unlinked from the routine (DB: on delete set null)
+  const previous=g().routines.find(x=>x.id===id),linked=g().blocks.filter(b=>b.routineId===id)
+  s(st=>({routines:st.routines.filter(x=>x.id!==id),blocks:st.blocks.map(b=>b.routineId===id?{...b,routineId:undefined,routineBlockId:undefined}:b)}))
+  try{return await remote.deleteRoutine(id)}catch(error){s(st=>({routines:previous?[...st.routines,previous]:st.routines,blocks:st.blocks.map(b=>linked.find(x=>x.id===b.id)??b)}));throw error}},
  setData:d=>s(st=>({blocks:d.blocks,tasks:d.tasks,focus:d.sessions?{...st.focus,sessions:d.sessions}:st.focus,projects:d.projects??st.projects,routines:d.routines??st.routines})),
  clearAll:()=>s(st=>({blocks:[],tasks:[],projects:[],routines:[],focus:{...F0,settings:st.focus.settings}})),
  addBlock:b=>{s(st=>({blocks:st.blocks.some(x=>x.id===b.id)?st.blocks.map(x=>x.id===b.id?b:x):[...st.blocks,b]}));remote.upsertBlock(b)}, // idempotent: retrying with the same id never duplicates
